@@ -213,18 +213,27 @@ ps_df <-  left_join(ps_df_crossmap, squirls_pangolin_annotation, by="variantkey"
                                      pmaxaf < 0.02 & abs(temp_dpsi_max_tissue + temp_dpsi_zscore) > 5 ~ 1,
                                      TRUE ~ 0)) %>%
   mutate(temp_dbscSNV_score = ifelse((pmaxaf < 0.02 & temp_dbscsnv_ada_score>0.8 & temp_dbscsnv_rf_score>0.5), 3, 0)) %>% 
-  mutate(temp_squirl_score = case_when(squirls_interpretation == "pathogenic" & temp_squirls_maxscore > 0.8 ~ 3, #according to squirls paper Fig. S4.
-                                       squirls_interpretation == "pathogenic" & temp_squirls_maxscore > 0.2 ~ 0.5,
+  mutate(temp_squirl_score = case_when(squirls_interpretation == "pathogenic" & temp_squirls_maxscore >= 0.8 ~ 6, #according to squirls paper Fig. S4.bumped score from 3 to 6 on 12/4/2026
+                                       squirls_interpretation == "pathogenic" & temp_squirls_maxscore >= 0.2 ~ 3,
+                                       squirls_interpretation == "pathogenic" & temp_squirls_maxscore < 0.2 ~ 1,
                                        TRUE ~ 0)) %>%
   mutate(temp_pangolin_score = case_when( pangolin_max > 0.5 ~ 6,
                                           pangolin_max > 0.2 ~ 3,
                                           TRUE ~ 0)) %>%
+  separate(spliceai2, c("spliceai2_s4", "spliceai2_dist", "spliceai2_jnx_gain", "spliceai2_jnx_loss"), sep = "\\, ", remove = TRUE) %>%
+  separate(spliceai2_jnx_gain, c("jnx_gain_score", "jnx_gain_d1", "jnx_gain_d2"), sep = "\\|", convert = TRUE) |> 
+  separate(spliceai2_jnx_loss, c("jnx_loss_score", "jnx_loss_d1", "jnx_loss_d2"), sep = "\\|", convert = TRUE) |> 
+  mutate(spliceai2_score = pmax(spliceai2_score, jnx_gain_score, jnx_loss_score)) |> 
   mutate(temp_spliceai2_score = case_when( spliceai2_score > 0.5 ~ 8,
                                            spliceai2_score > 0.25 ~ 6,
                                            spliceai2_score > 0.1 ~ 3,
                                           TRUE ~ 0)) %>%
+#  mutate(temp_AbSplice_score = case_when( AbSplice_max > 0.2 ~ 6,
+#                                          AbSplice_max > 0.05 ~ 4,
+#                                          AbSplice_max > 0.01 ~ 2,
+#                                           TRUE ~ 0)) %>%
   mutate(splice_score = pmin(8, (pmax(spliceai_rank, temp_spliceai2_score) + temp_genesplicer + temp_maxentscan_diff + temp_dpsi_score + temp_dbscSNV_score + temp_squirl_score + 
-                                   temp_pangolin_score + ifelse(pmaxaf < 0.02 & !is.na(branchpoint_prob), 2, 0) + ifelse(pmaxaf < 0.02 & !is.na(labranchor_score), 2, 0) )) ) %>% 
+                                   temp_pangolin_score + ifelse(pmaxaf < 0.02 & !is.na(branchpoint_prob), 3, 0) + ifelse(pmaxaf < 0.02 & !is.na(labranchor_score), 3, 0) )) ) %>% #bumped branch point score from 2 5o 3 on 12/4/2026
   mutate(priority_score = ifelse(clinvar_hgmd_score == 6 & PrScore_intervar < 0, 6, PrScore_intervar + clinvar_hgmd_score) +  #makes sure common path has at least 6 pts, previously "PrScore_intervar + ifelse(pmaxaf < 0.03, clinvar_hgmd_score, 0) +"
            ifelse(PVS1 == 1 | pmaxaf >= 0.01 | PrScore_intervar > 6, 0, truncating_vep*6) + 
            pmin(8, ifelse(PVS1 == 1 | truncating_vep == 1 | pmaxaf >= 0.03, 0, splice_score) + ifelse(pmaxaf >= 0.02, 0, pmin(6, insilico_score)) )) %>% 

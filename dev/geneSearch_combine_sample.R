@@ -22,7 +22,7 @@ row_fisher <- function(row, alt = 'two.sided', cnf = 0.95) {
 OGLanno <- read_tsv(Input_file, col_names = TRUE, na = c("NA", "", "None", "NONE", ".", "FALSE", "False"), col_types = cols(.default = col_character())) %>%
   type_convert() %>% mutate(exon = sub("^", " ", exon), intron = sub("^", " ", intron)) %>% 
   mutate(cohort_an = 2*as.integer(probandNo)) %>% 
-  replace_na(list(gno3_ac_all = 0, gno3_an_all = 152312)) %>% 
+  replace_na(list(gno3_ac_all = 0, gno3_an_all = 152312, gno2e3g_hom = -1)) %>% 
   mutate(temp_zygosity = ifelse(gt_types == "1", 1, 2))
 
 count <- OGLanno %>%

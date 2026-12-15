@@ -13,46 +13,50 @@
 
 args <- commandArgs(trailingOnly=TRUE)
 
-# setwd("Z:/exome/x/prioritization")
-# args <- c("gemini_tsv/J01x3.YH1.gt3.J01.gemini.tsv.gz",
-#           "gemini_tsv/J01x3.YH1.gt3.J01.gemini.ref.tsv.gz",
+# setwd("Z:/exome/YH/prioritization")
+# args <- c("gemini_tsv/J03x01.YH_exome26-12.gt3.gemini.tsv.gz",
+#           "gemini_tsv/J03x01.YH_exome26-12.gt3.gemini.ref.tsv.gz",
 #           "Z:/resources/OGLpanelGeneDxORcandidate.xlsx",
-#           "gemini_tsv/J01x3.YH1.gt3.J01.gemini.rearranged.tsv.gz",
-#           "gemini_tsv_filtered/J01x3.YH1.gt3.J01.gemini.filtered.tsv.gz",
-#           "J01x3",
-#           "gemini_xlsx/J01x3.YH1.gt3.J01.gemini.filtered.xlsx",
+#           "analysis",
+#           "gemini_tsv/J03x01.YH_exome26-12.gt3.gemini.rearranged.tsv.gz",
+#           "gemini_tsv_filtered/J03x01.YH_exome26-12.gt3.gemini.filtered.tsv.gz",
+#           "J03x01",
+#           "gemini_xlsx/J03x01.YH_exome26-12.gt3.gemini.filtered.xlsx",
 #           "1.1",
-#           "../manta/manta.J01x3.annotated.tsv",
+#           "../manta/manta.J03x01.annotated.tsv",
 #           "Z:/resources/manta/manta.OGL.freq.2022-09.tsv",
 #           "filePlaceholder",
 #           "Z:/resources/jaxCNV/jaxCNV.OGL.freq.2025-01.tsv",
-#           "../AutoMap/J01x3/J01x3.HomRegions.annot.tsv",
-#           "../scramble_anno/J01x3.scramble.xlsx",
-#           "../scramble_anno/J01x3.scramble.del.tsv",
+#           "../AutoMap/J03x01/J03x01.HomRegions.annot.tsv",
+#           "../scramble_anno/J03x01.scramble.xlsx",
+#           "../scramble_anno/J03x01.scramble.del.tsv",
 #           "config_variant_prioritization_J01.yaml",
-#           "filePlaceholder")
+#           "filePlaceholder",
+#           "../mito/mitomap/J03x01.AnnotatedVariants.txt",
+#           "Z:/resources/gnomad/release-2.1.1/gnomad.v2.1.1.lof_metrics.by_gene.txt")
 
 gemini_file <- args[1]
 gemini_ref_var_file <- args[2]
 geneCategory_file <- args[3]
-rearrangedGemini_file <- args[4]
-filteredGemini_tsv_file <- args[5]
-sampleName <- args[6]
-gemini_xlsx_file <- args[7]
-aafCutoff <- args[8]
-manta_file <- args[9]
-manta_freq_file <- args[10]
-jaxcnv_file <- args[11]
-jaxcnv_freq_file <- args[12]
-roh_file <- args[13]
-scramble_mei_file <- args[14]
-scramble_del_file <- args[15]
-config_file <- args[16]
-clinsv_file <- args[17]
-mito_file <- args[18]
-gnomad_metrics_file <- args[19]
-convading_file <- args[20]
-convading_LAF <- args[21]
+genelist <- args[4]
+rearrangedGemini_file <- args[5]
+filteredGemini_tsv_file <- args[6]
+sampleName <- args[7]
+gemini_xlsx_file <- args[8]
+aafCutoff <- args[9]
+manta_file <- args[10]
+manta_freq_file <- args[11]
+jaxcnv_file <- args[12]
+jaxcnv_freq_file <- args[13]
+roh_file <- args[14]
+scramble_mei_file <- args[15]
+scramble_del_file <- args[16]
+config_file <- args[17]
+clinsv_file <- args[18]
+mito_file <- args[19]
+gnomad_metrics_file <- args[20]
+convading_file <- args[21]
+convading_LAF <- args[22]
 
 library(tidyverse)
 library(readxl)
@@ -67,7 +71,7 @@ gemini <-  gemini_input %>% mutate( start_vcf = start + 1 ) %>%
   unite("chr_variant_id", chrom, start_vcf, ref, alt, sep = "-", remove = FALSE ) %>% 
   mutate(sample = sampleName) %>%
   mutate(ref_gene = ifelse(is.na(ref_gene), gene, ref_gene)) %>% 
-  replace_na(list(max_af = -1)) 
+  replace_na(list(max_af = -1, gno3_faf95_popmax = -1)) 
 gnomad_metrics <- read_tsv(gnomad_metrics_file, col_names = TRUE, na = c("NA", "", "None", "NONE", "."), col_types = cols(.default = col_character())) %>%
   type_convert() %>%
   select('gene','pLI','pNull','pRec','oe_lof_upper','syn_z','mis_z','oe_lof_upper_bin','classic_caf','max_af','p') %>% 
@@ -99,11 +103,12 @@ rm(gemini_input)
 
 #panelGene <- read.delim(args[2], sep = "\t", header = T, colClasses = c("character","character","character") ) %>% 
 #  select('gene', 'panel_class') %>% rename(ref_gene = gene)
-panelGene <- read_xlsx(geneCategory_file, sheet = "analysis", na = c("NA", "", "None", "NONE", ".")) %>%
+panelGene_df <- read_xlsx(geneCategory_file, sheet = genelist, na = c("NA", "", "None", "NONE", ".")) %>%
   #mutate(ref_gene = toupper(gene)) %>%
   rename(ref_gene = gene) %>% 
   select(ref_gene, panel_class, GenePhenotypeCategory, Phenotypes) %>% distinct()
 blacklistGene <- read_xlsx(geneCategory_file, sheet = "IVA", na = c("NA", "", "None", "NONE", "."))  %>% filter(Blacklist == "Excluded") %>% pull(Gene)
+episign_genes <- read_xlsx(geneCategory_file, sheet = "EpiSign", na = c("NA", "", "None", "NONE", ".")) %>% pull(Gene) %>% unique()
 
 # get max_priority_score for each gene
 max_priority_score <- select(gemini, c(ref_gene, priority_score)) %>% group_by(ref_gene) %>% summarize(maxpriorityscore = max(priority_score)) 
@@ -112,15 +117,16 @@ print("###max priority score### 20%")
 gemini_max_priority_score <- left_join(gemini, max_priority_score, by=c("ref_gene"))
 rm(gemini)
 #VEP hg19 version's gene names are the same as in the IDT ordering design sheets. This is what used for left_join
-gemini_rearrangeCol <- left_join(gemini_max_priority_score, panelGene, by = c("ref_gene")) %>% 
-  mutate(note = "") %>% separate(vcf_id, c('caller', 'hg38_id'), sep = "_") %>% 
+gemini_rearrangeCol <- left_join(gemini_max_priority_score, panelGene_df, by = c("ref_gene")) %>% 
+  mutate(note = ifelse(ref_gene %in% episign_genes, "EpiSign", "")) %>%
+  separate(vcf_id, c('caller', 'hg38_id'), sep = "_") %>% 
   mutate(hg38_pos = sub("[ACGT]*>[ACGT]*", "", hg38_id)) %>%
-  mutate(gno2e3g_hemi = ifelse(gno2x_nonpar + gno3_nonpar == 0, NA, ifelse(gno2x_nonpar == 0, 0, gno2x_ac_xy) + ifelse(gno3_nonpar == 0, 0, round(gno3_an_xy * gno3_af_xy, 0) ) )) %>%
-  mutate(gno2e3g_hom = ifelse(is.na(gno2x_hom) & is.na(gno3_nhomalt), NA, ifelse(is.na(gno2x_hom), 0, gno2x_hom) + ifelse(is.na(gno3_nhomalt), 0, gno3_nhomalt) ), 
+  mutate(gno2e3g_hemi = ifelse(gno2x_nonpar + gno3_nonpar == 0, -1, ifelse(gno2x_nonpar == 0, 0, gno2x_ac_xy) + ifelse(gno3_nonpar == 0, 0, round(gno3_an_xy * gno3_af_xy, 0) ) )) %>%
+  mutate(gno2e3g_hom = ifelse(is.na(gno2x_hom) & is.na(gno3_nhomalt), -1, ifelse(is.na(gno2x_hom), 0, gno2x_hom) + ifelse(is.na(gno3_nhomalt), 0, gno3_nhomalt) ), 
          gno2e3g_ac = ifelse(is.na(gno2x_ac_all) & is.na(gno3_ac_all), NA, ifelse(is.na(gno2x_ac_all), 0, gno2x_ac_all) + ifelse(is.na(gno3_ac_all), 0, gno3_ac_all) ), 
          gno2e3g_an = ifelse(is.na(gno2x_an_all) & is.na(gno3_an_all), NA, ifelse(is.na(gno2x_an_all), 0, gno2x_an_all) + ifelse(is.na(gno3_an_all), 0, gno3_an_all) )) %>% 
   mutate(gno2e3g_af = gno2e3g_ac/gno2e3g_an) %>% 
-  replace_na(list(gno2e3g_af = -1 )) %>% 
+  replace_na(list(gno2e3g_af = -1, gno2e3g_hom = -1, gno2e3g_hemi = -1, pli = -1, loeuf = -1, mis_z = -1)) %>% 
   unite("gno2e3g_acan", gno2e3g_ac, gno2e3g_an, sep = "/", remove = TRUE) %>% 
   mutate(gno2x_expected_an = case_when(chrom %in% c("X", "chrX") & gno2x_nonpar == "1" ~ 183653,
                                        chrom %in% c("Y", "chrY") & gno2x_nonpar == "1" ~ 67843,
@@ -130,7 +136,7 @@ gemini_rearrangeCol <- left_join(gemini_max_priority_score, panelGene, by = c("r
                                       TRUE ~ 152312)) %>%
   mutate(gno2x_filter = ifelse(gno2x_an_all > 0 & is.na(gno2x_filter) & gno2x_an_all < gno2x_expected_an/2, "Less50", gno2x_filter),
          gno3_filter = ifelse(gno3_an_all > 0 & is.na(gno3_filter) & gno3_an_all < gno3_expected_an/2, "Less50", gno3_filter) ) %>%
-  mutate(eyeGene = case_when(panel_class == "Dx" ~ 2,
+  mutate(panelGene = case_when(panel_class == "Dx" ~ 2,
                              panel_class == "Candidate-High" ~ 1.6,
                              panel_class == "Candidate-refutedDxGene" ~ 1.4,
                              panel_class == "Candidate" ~ 1,
@@ -138,9 +144,9 @@ gemini_rearrangeCol <- left_join(gemini_max_priority_score, panelGene, by = c("r
                              panel_class == "Dx-modifier-common" ~ 0.6,
                              TRUE ~ 0)) %>% 
   unite("temp_panel_class", panel_class, GenePhenotypeCategory, sep = "|", remove = TRUE, na.rm = TRUE) %>%
-  rename(panel_class = temp_panel_class) %>%
+  mutate(panel_class = na_if(temp_panel_class, "")) %>%
   unite("temp_omim_phen", omim_phen, Phenotypes, sep = "::", remove = TRUE, na.rm = TRUE) %>%
-  rename(omim_phen = temp_omim_phen) %>%
+  mutate(omim_phen = na_if(temp_omim_phen, "")) %>%
   select(-gno2x_expected_an, -gno3_expected_an) %>% 
   mutate(gt_alt_freqs = round(gt_alt_freqs,2),
          aaf = round(aaf, 3),
@@ -169,12 +175,12 @@ gemini_rearrangeCol <- left_join(gemini_max_priority_score, panelGene, by = c("r
                          if_else(is.na(hgvs_trscrpt), gene, str_c(gene, ":", hgvs_trscrpt, sep = "")), ":", coalesce(vep_hgvs, ""), sep="")
            ) %>% 
   select(-temp_hgvsc, -temp_prot, -hgvs_trscrpt, -temp_zygosity) %>%
-  select('ref_gene',variant,'sample','chr_variant_id',gts,'hgmd_class',clnsig,clnsigconf,'refgenewithver',vep_gene,vep_hgvs,gt_types,hgmd_id,clnid,gnomad_af,'max_af','max_af_pops','revel_score','gno2e3g_acan', 'gno2e3g_hom',gno2e3g_hemi,
+  select('ref_gene',variant,'sample','chr_variant_id',gts,'hgmd_class',clnsig,clnsigconf,'refgenewithver',vep_gene,vep_hgvs,gt_types,hgmd_id,clnid,gnomad_af,gno3_faf95_popmax,'max_af','max_af_pops','revel_score','gno2e3g_acan', 'gno2e3g_hom',gno2e3g_hemi,
          'panel_class','caller', 'priority_score', 'prscore_intervar', 'clinvar_hgmd_score', 'splice_score', 'insilico_score', 
          'omim_inheritance','omim_phen','hg38_pos', 'note','aaf','oe_lof_upper_bin','pli','loeuf','mis_z',exonicfunc_refgenewithver, 'exon','aa_length','intron',
          'grch37variant_id',pmaxaf,af_oglx,af_oglg,gno2x_af_all,gno3_af_all, gt_alt_freqs,gt_depths,gt_quals, 
          'interpro_domain', 'pfam_domain','pnull','prec', 'rmsk', 
-         promoterai, 'am_pathogenicity','am_class','spliceai2_score', 'spliceai2', 'spliceai','spliceai_maxscore','spliceaimasked50','spliceaimasked50max',
+         promoterai, 'am_pathogenicity','am_class','spliceai2_score', 'spliceai2', 'spliceai','spliceai_maxscore','spliceaimasked50','spliceaimasked50max',pangolin,absplice_max,
          'qual',gno2x_filter,gno3_filter,func_refgenewithver,'gene',mane_select,'hgvsc','hgvsp','omim_gene', 'hgmd_phen', hgmd_overlap4aa, 'existing_variation', clnalleleid,'clin_sig', clnrevstat, clndn, clndisdb, 
          intervar_and_evidence, 'pvs1', 'truncating_vep', 'gno2e3g_af', ac_oglx, ac_hom_oglx, an_oglx, ac_oglg, ac_hom_oglg, an_oglg, 'existing_inframe_oorfs','existing_outofframe_oorfs','existing_uorfs','five_prime_utr_variant_annotation','five_prime_utr_variant_consequence',
          'squirls_interpretation', 'squirls_maxscore', 'squirls_score', 'dbscsnv_ada_score', 'dbscsnv_rf_score', 'dpsi_max_tissue', 'dpsi_zscore', 'genesplicer', 'maxentscan_diff', 'branchpoint_prob', 'labranchor_score', 'regsnp_fpr','regsnp_disease','regsnp_splicing_site',  
@@ -207,11 +213,11 @@ if (nrow(gemini_ref_var_input) == 0) {
     #mutate(temp_gene = toupper(ref_gene)) %>% 
     #select(-temp_genes_bed) 
   
-  gemini_ref_var_rearrangeCol <- left_join(gemini_ref_var_input, panelGene, by = c("ref_gene")) %>% 
-    mutate(note = "") %>% separate(vcf_id, c('caller', 'hg38_id'), sep = "_") %>% 
+  gemini_ref_var_rearrangeCol <- left_join(gemini_ref_var_input, panelGene_df, by = c("ref_gene")) %>% 
+    mutate(note = ifelse(ref_gene %in% episign_genes, "EpiSign", "")) %>% separate(vcf_id, c('caller', 'hg38_id'), sep = "_") %>% 
     mutate(hg38_pos = sub("[ACGT]*>[ACGT]*", "", hg38_id)) %>%
     mutate(gno2e3g_hemi = ifelse(gno2x_nonpar + gno3_nonpar == 0, NA, ifelse(gno2x_nonpar == 0, 0, gno2x_ac_xy) + ifelse(gno3_nonpar == 0, 0, round(gno3_an_xy * gno3_af_xy, 0) ) )) %>% 
-    mutate(gno2e3g_hom = ifelse(is.na(gno2x_hom) & is.na(gno3_nhomalt), NA, ifelse(is.na(gno2x_hom), 0, gno2x_hom) + ifelse(is.na(gno3_nhomalt), 0, gno3_nhomalt) ),
+    mutate(gno2e3g_hom = ifelse(is.na(gno2x_hom) & is.na(gno3_nhomalt), -1, ifelse(is.na(gno2x_hom), 0, gno2x_hom) + ifelse(is.na(gno3_nhomalt), 0, gno3_nhomalt) ),
            gno2e3g_ac = ifelse(is.na(gno2x_ac_all) & is.na(gno3_ac_all), NA, ifelse(is.na(gno2x_ac_all), 0, gno2x_ac_all) + ifelse(is.na(gno3_ac_all), 0, gno3_ac_all) ), 
            gno2e3g_an = ifelse(is.na(gno2x_an_all) & is.na(gno3_an_all), NA, ifelse(is.na(gno2x_an_all), 0, gno2x_an_all) + ifelse(is.na(gno3_an_all), 0, gno3_an_all) )) %>% 
     mutate(gno2e3g_af = gno2e3g_ac/gno2e3g_an) %>% 
@@ -225,7 +231,7 @@ if (nrow(gemini_ref_var_input) == 0) {
                                         TRUE ~ 152312)) %>%
     mutate(gno2x_filter = ifelse(gno2x_an_all > 0 & is.na(gno2x_filter) & gno2x_an_all < gno2x_expected_an/2, "Less50", gno2x_filter),
            gno3_filter = ifelse(gno3_an_all > 0 & is.na(gno3_filter) & gno3_an_all < gno3_expected_an/2, "Less50", gno3_filter) ) %>%
-    mutate(eyeGene = case_when(panel_class == "Dx" ~ 2,
+    mutate(panelGene = case_when(panel_class == "Dx" ~ 2,
                                panel_class == "Candidate-High" ~ 1.6,
                                panel_class == "Candidate-refutedDxGene" ~ 1.4,
                                panel_class == "Candidate" ~ 1,
@@ -263,12 +269,12 @@ if (nrow(gemini_ref_var_input) == 0) {
     ) %>% 
     select(-temp_hgvsc, -temp_prot, -hgvs_trscrpt, -temp_zygosity) %>%
     #mutate(zygosity = ifelse(gt_types == 1, "Heterozygous", ifelse(chrom %in% c("chrX", "X"), "Hemizygous", "Homozygous"))) %>% 
-    select('ref_gene',variant,'sample','chr_variant_id',gts,'hgmd_class',clnsig,clnsigconf,'refgenewithver',vep_gene,vep_hgvs,gt_types,hgmd_id,clnid,gnomad_af,'max_af','max_af_pops','revel_score','gno2e3g_acan', 'gno2e3g_hom',gno2e3g_hemi,
+    select('ref_gene',variant,'sample','chr_variant_id',gts,'hgmd_class',clnsig,clnsigconf,'refgenewithver',vep_gene,vep_hgvs,gt_types,hgmd_id,clnid,gnomad_af,gno3_faf95_popmax,'max_af','max_af_pops','revel_score','gno2e3g_acan', 'gno2e3g_hom',gno2e3g_hemi,
            'panel_class','caller', 'priority_score', 'prscore_intervar', 'clinvar_hgmd_score', 'splice_score', 'insilico_score', 
            'omim_inheritance','omim_phen','hg38_pos', 'note','aaf','oe_lof_upper_bin','pli','loeuf','mis_z',exonicfunc_refgenewithver, 'exon','aa_length','intron',
            'grch37variant_id',pmaxaf,af_oglx,af_oglg,gno2x_af_all,gno3_af_all, gt_alt_freqs,gt_depths,gt_quals, 
            'interpro_domain', 'pfam_domain','pnull','prec', 'rmsk', 
-           promoterai, 'am_pathogenicity','am_class','spliceai2_score', 'spliceai2', 'spliceai','spliceai_maxscore','spliceaimasked50','spliceaimasked50max',
+           promoterai, 'am_pathogenicity','am_class','spliceai2_score', 'spliceai2', 'spliceai','spliceai_maxscore','spliceaimasked50','spliceaimasked50max',pangolin,absplice_max,
            'qual',gno2x_filter,gno3_filter,func_refgenewithver,'gene',mane_select,'hgvsc','hgvsp','omim_gene', 'hgmd_phen', hgmd_overlap4aa, 'existing_variation', clnalleleid,'clin_sig', clnrevstat, clndn, clndisdb, 
            intervar_and_evidence, 'pvs1', 'truncating_vep', 'gno2e3g_af', ac_oglx, ac_hom_oglx, an_oglx, ac_oglg, ac_hom_oglg, an_oglg, 'existing_inframe_oorfs','existing_outofframe_oorfs','existing_uorfs','five_prime_utr_variant_annotation','five_prime_utr_variant_consequence',
            'squirls_interpretation', 'squirls_maxscore', 'squirls_score', 'dbscsnv_ada_score', 'dbscsnv_rf_score', 'dpsi_max_tissue', 'dpsi_zscore', 'genesplicer', 'maxentscan_diff', 'branchpoint_prob', 'labranchor_score', 'regsnp_fpr','regsnp_disease','regsnp_splicing_site',  
@@ -277,7 +283,7 @@ if (nrow(gemini_ref_var_input) == 0) {
            'eyeintegration_rpe_adulttissue', 'eyeintegration_rpe_cellline', 'eyeintegration_rpe_fetaltissue', 'eyeintegration_rpe_stemcellline', 'eyeintegration_retina_adulttissue', 'eyeintegration_retina_stemcellline', 'eyeintegration_wholeblood', 
            'pubmed','sift_score', 'polyphen_score', 'metasvm_rankscore', 'metasvm_score', 'provean_score', 'provean_converted_rankscore',	'provean_pred',
            'f1000g2015aug_all','esp6500siv2_all',gno2_xg_ratio:gno3_popmax, 'syn_z', everything() ) %>% 
-    arrange(desc(eyeGene), ref_gene)
+    arrange(desc(panelGene), ref_gene)
 }
 
 # select('ref_gene','sample','chr_variant_id','hg38_pos', gts,gt_types,gt_alt_freqs, 'aaf', 'caller',
@@ -304,7 +310,7 @@ gemini_filtered <- gemini_rearrangeCol %>% mutate(temp_group = ifelse(priority_s
     (caller %in% c("fb", "dv") & af_oglg < 0.01 & af_oglx < 0.01) |
       (!caller %in% c("fb", "dv") & af_oglg < 0.05 & af_oglx < 0.05)
   )) ) %>%
-  arrange(desc(eyeGene), desc(temp_group), desc(maxpriorityscore), ref_gene, desc(priority_score)) %>% 
+  arrange(desc(panelGene), desc(temp_group), desc(maxpriorityscore), ref_gene, desc(priority_score)) %>% 
   filter(priority_score >= 3)
 
 gemini_filtered0 <- gemini_filtered %>% select(-maxpriorityscore) #filtered0: temp_group >= -3 & pmaxaf < 0.2 & aaf < aafCutoff) | priority_score >= 10 
@@ -348,10 +354,10 @@ if ( manta_file == "filePlaceholder" ) {
         filter(!(grepl("intron", temp_location1) & temp_location1 == temp_location2 & (!is.na(B_gain_source) | !is.na(B_loss_source) | !is.na(B_ins_source)) )) %>% #remove del,dup,ins,bnd if only in one intron and present in benign databases
         filter(!(grepl("intron", temp_location1) & temp_location1 == temp_location2 & SV_type %in% c("DEL", "INS", "DUP") )) %>% #remove del,dup,ins if only in one intron even not found in benign database
         select(-starts_with('temp_'), -variant) 
-       manta_sort <- left_join(manta, panelGene, by = c("Gene_name" = "ref_gene")) %>%
+       manta_sort <- left_join(manta, panelGene_df, by = c("Gene_name" = "ref_gene")) %>%
         mutate(note = "") %>% 
         mutate(panel_class == ifelse(SV_type == "BND" & ( ( SV_chrom %in% c("X", "chrX") & between(SV_start, 140420272, 140421278) | ( grepl("chrX|X", ALT) & between(as.numeric(gsub("\\D", "", ALT)), 140420272, 140421278) ) )), "Dx", panel_class)) %>% 
-        mutate(eyeGene = case_when(panel_class == "Dx" ~ 2,
+        mutate(panelGene = case_when(panel_class == "Dx" ~ 2,
                                    panel_class == "Candidate-High" ~ 1.6,
                                    panel_class == "Candidate-refutedDxGene" ~ 1.4,
                                    panel_class == "Candidate" ~ 1,
@@ -360,7 +366,7 @@ if ( manta_file == "filePlaceholder" ) {
                                    SV_type == "BND" & ( ( SV_chrom %in% c("X", "chrX") & between(SV_start, 140420272, 140421278) | ( grepl("chrX|X", ALT) & between(as.numeric(gsub("\\D", "", ALT)), 140420272, 140421278) ) )) ~ 3,
                                    ( SV_chrom %in% c("17", "chr17") & between(SV_start, 59105674, 59683460) ) | ( grepl("chr17|17", ALT) & between(as.numeric(gsub("\\D", "", ALT)), 59105674, 59683460) )  ~ 2.5,
                                    TRUE ~ 0)) %>% # GRCh38 coordinates
-        arrange(desc(eyeGene), desc(ACMG_class)) %>% 
+        arrange(desc(panelGene), desc(ACMG_class)) %>% 
         unite("temp_panel_class", panel_class, GenePhenotypeCategory, sep = "|", remove = TRUE, na.rm = TRUE) %>%
         rename(panel_class = temp_panel_class) %>% 
         mutate(note = ifelse(SV_type == "BND" & ( ( SV_chrom %in% c("X", "chrX") & between(SV_start, 140420272, 140421278) | ( grepl("chrX|X", ALT) & between(as.numeric(gsub("\\D", "", ALT)), 140420272, 140421278) ) )), "XLFD", note)) %>% 
@@ -401,10 +407,10 @@ if ( jaxcnv_file == "filePlaceholder") {
                                     !is.na(ACMG_class) & SVtype == "DUP" & !is.na(B_gain_source) ~ ACMG_class - 1,
                                     SV_chrom %in% c("17", "chr17") & ( between(SV_start, 59105674, 59683460) | between(SV_end, 59105674, 59683460) ) ~ 5,
                                     TRUE ~ ACMG_class ) )
-    jaxcnv_sort <- left_join(jaxcnv, panelGene, by = c("Gene_name" = "ref_gene")) %>% 
+    jaxcnv_sort <- left_join(jaxcnv, panelGene_df, by = c("Gene_name" = "ref_gene")) %>% 
       mutate(note = "") %>% 
       mutate(panel_class == ifelse(SV_chrom %in% c("17", "chr17") & ( between(SV_start, 59105674, 59683460) | between(SV_end, 59105674, 59683460) ), "Dx", panel_class)) %>% 
-      mutate(eyeGene = case_when(panel_class == "Dx" ~ 2,
+      mutate(panelGene = case_when(panel_class == "Dx" ~ 2,
                                  panel_class == "Candidate-High" ~ 1.6,
                                  panel_class == "Candidate-refutedDxGene" ~ 1.4,
                                  panel_class == "Candidate" ~ 1,
@@ -412,7 +418,7 @@ if ( jaxcnv_file == "filePlaceholder") {
                                  panel_class == "Dx-modifier-common" ~ 0.6,
                                  SV_chrom %in% c("17", "chr17") & ( between(SV_start, 59105674, 59683460) | between(SV_end, 59105674, 59683460) ) ~ 3,
                                  TRUE ~ 0)) %>% # GRCh38 coordinates
-      #arrange(desc(eyeGene), desc(ACMG_class)) %>%
+      #arrange(desc(panelGene), desc(ACMG_class)) %>%
       unite("temp_panel_class", panel_class, GenePhenotypeCategory, sep = "|", remove = TRUE, na.rm = TRUE) %>%
       rename(panel_class = temp_panel_class) %>% 
       mutate(note = ifelse(SV_chrom %in% c("17", "chr17") & ( between(SV_start, 59105674, 59683460) | between(SV_end, 59105674, 59683460) ), "RP17", note)) %>% 
@@ -462,16 +468,16 @@ if ( !file.exists(scramble_del_file) ) {
     filter(!(grepl("intron", Location) & temp_location1 == temp_location2)) %>% 
     select(-starts_with('temp_')) %>% 
     rename(ref_gene = "Gene_name")
-  scramble_del_sort <- left_join(scramble_del, panelGene, by = c("ref_gene")) %>% 
+  scramble_del_sort <- left_join(scramble_del, panelGene_df, by = c("ref_gene")) %>% 
     mutate(note = "") %>% 
-    mutate(eyeGene = case_when(panel_class == "Dx" ~ 9,
+    mutate(panelGene = case_when(panel_class == "Dx" ~ 9,
                                panel_class == "Candidate-High" ~ 8,
                                panel_class == "Candidate-refutedDxGene" ~ 7,
                                panel_class == "Candidate" ~ 6,
                                panel_class == "Dx-modifier-rare" ~ 3,
                                panel_class == "Dx-modifier-common" ~ 2,
                                TRUE ~ 0)) %>% 
-    arrange(desc(eyeGene), desc(ACMG_class)) %>% 
+    arrange(desc(panelGene), desc(ACMG_class)) %>% 
     unite("temp_panel_class", panel_class, GenePhenotypeCategory, sep = "|", remove = TRUE, na.rm = TRUE) %>%
     rename(panel_class = temp_panel_class) %>% 
     select(AnnotSV_ID:Annotation_mode,OMIM_phenotype:ACMG_class,panel_class,CohortFreq,`NaltP/NtotalP`,note,everything() ) 
@@ -497,7 +503,7 @@ gemini_filtered1 <- gemini_filtered %>% filter( priority_score > 4.5 |
                                                 ( between(priority_score, 3, 4.5) & (clinvar_hgmd_score >= 3 | splice_score >= 4 | insilico_score >= 3))
                                               ) %>% # changed from score of 3 to 5 on 9/11/2025 
   select(-maxpriorityscore) %>% 
-  arrange(desc(eyeGene), desc(priority_score)) #this goes to "all" sheet after updating clinSV genes later.
+  arrange(desc(panelGene), desc(priority_score)) #this goes to "all" sheet after updating clinSV genes later.
   
 gemini_filtered2 <- gemini_filtered %>% filter( priority_score > 5.5 | 
                                                 ( between(priority_score, 3, 5.5) & (clinvar_hgmd_score >= 3 | splice_score >= 6 | insilico_score >= 3))
@@ -506,12 +512,15 @@ gemini_filtered2 <- gemini_filtered %>% filter( priority_score > 5.5 |
 recessive_count <- select(gemini_filtered2, c(temp_ref_gene, gt_types)) %>%
   group_by(temp_ref_gene) %>% summarize(recessive_cnt = sum(gt_types)) #filtered further than gemini_filtered2 prior v3.4.4
 
-eyeGeneList <- read_xlsx(geneCategory_file, sheet = "analysis", na = c("NA", "", "None", ".")) %>% 
+panelGeneList <- read_xlsx(geneCategory_file, sheet = genelist, na = c("NA", "", "None", ".")) %>% 
   select(gene) %>% distinct() %>% 
   pull(gene)
+
 acmg_genes <- read_xlsx(geneCategory_file, sheet = "ACMG", na = c("NA", "", "None", "NONE", ".")) %>% pull(Gene) %>% unique()
+
 acmg_ARgenes <- read_xlsx(geneCategory_file, sheet = "ACMG", na = c("NA", "", "None", "NONE", ".")) %>% 
   filter(Inheritance == "AR") %>% pull(Gene) %>% unique()
+
 acmg_gene_inheritance <- read_xlsx(geneCategory_file, sheet = "ACMG", na = c("NA", "", "None", "NONE", ".")) |> 
   select(Gene, Inheritance) |> distinct() |> 
   group_by(Gene) %>%
@@ -527,11 +536,11 @@ selectGene <- function(x, y){
   x = as.character(x)
   geneNames <- as.list(strsplit(x, ","))[[1]] 
   if (length(geneNames) > 0) {
-    eyeGene <- purrr::keep(geneNames, geneNames %in% y) 
-    if (length(eyeGene) == 0) {
+    panelGene <- purrr::keep(geneNames, geneNames %in% y) 
+    if (length(panelGene) == 0) {
       return(NA)
-    } else if (length(eyeGene) == 1) { return(eyeGene) }
-    else { return(paste(eyeGene, collapse = ",")) }
+    } else if (length(panelGene) == 1) { return(panelGene) }
+    else { return(paste(panelGene, collapse = ",")) }
   } else {
     return(NA)
   }
@@ -546,12 +555,12 @@ if ( !file.exists(clinsv_file)) {
   clinsv <- read_xlsx(clinsv_file, sheet = "clinSV", na = c("NA", "", "None", "NONE", ".")) %>% 
     filter(is.na(VariantID) | VariantID != "ID") #temporary fix for extra column name line, to be updated/edited
   clinsv$ACMG2nd <- sapply(1:nrow(clinsv), function(x) {selectGene(clinsv[x, "Genes"], acmg_genes)})
-  clinsv$eyeGene <- sapply(1:nrow(clinsv), function(x) {selectGene(clinsv[x, "Genes"], eyeGeneList)})
+  clinsv$panelGene <- sapply(1:nrow(clinsv), function(x) {selectGene(clinsv[x, "Genes"], panelGeneList)})
   clinsv <- clinsv %>% 
     filter(PopAF_MGRB < 0.05, PopAF1k < 0.05) %>% 
     filter(!Genomic_Location %in% c("chr2:178441705-178443265", "chr2:178443386-178444420")) |> #pseudogene
-    arrange(eyeGene, ACMG2nd) %>% 
-    left_join(., panelGene, by = c("eyeGene" = "ref_gene")) %>% 
+    arrange(panelGene, ACMG2nd) %>% 
+    left_join(., panelGene_df, by = c("panelGene" = "ref_gene")) %>% 
     unite("temp_panel_class", panel_class, GenePhenotypeCategory, sep = "|", remove = TRUE, na.rm = TRUE) %>%
     rename(panel_class = temp_panel_class)
   pli_max <- clinsv %>%
@@ -563,7 +572,7 @@ if ( !file.exists(clinsv_file)) {
       by = c("Genes" = "gene")
     ) %>%
     group_by(VariantID) %>%
-    replace_na(list(pLI = 0)) %>%
+    replace_na(list(pLI = -1)) %>%
     slice(which.max(pLI)) %>% 
     ungroup(VariantID) |> 
     rename(max_pLI_gene = Genes)
@@ -571,7 +580,7 @@ if ( !file.exists(clinsv_file)) {
   clinsv <- clinsv %>%
     left_join(pli_max, by = "VariantID") %>%
     mutate(max_pLI_gene = ifelse(grepl(",", Genes), max_pLI_gene, NA)) |> 
-    select(Sample:SEGD, eyeGene, panel_class, ACMG2nd,NumberOfGenes,Genes,pLI,LOEUF,max_pLI_gene, everything())
+    select(Sample:SEGD, panelGene, panel_class, ACMG2nd,NumberOfGenes,Genes,pLI,LOEUF,max_pLI_gene, everything())
   clinsv_cds <- filter(clinsv, SVtype == "BND" | GeneFeature != "intron") %>% 
     select(Genes, GT) %>% separate_rows(Genes, sep=",") %>% unique() %>% 
     separate(GT, c("GT1", "GT2"), sep = "\\/", convert = TRUE) %>% 
@@ -623,7 +632,7 @@ xD <- gemini_filtered3 %>% filter(chrom %in% c("X", "chrX"), recessive_cnt == 1,
 #ar gene with 1 hit will not be here.
 ar <- gemini_filtered3 %>% filter(!chrom %in% c("X", "Y", "chrX", "chrY"), recessive_cnt >= 2) %>% #removed priority_score >= 5.5, as already filtered above
   mutate(knownAR = ifelse(grepl("AR", omim_inheritance), 1, 0)) %>% 
-  arrange(desc(eyeGene),  desc(maxpriorityscore), ref_gene, desc(knownAR), desc(priority_score)) %>% 
+  arrange(desc(panelGene),  desc(maxpriorityscore), ref_gene, desc(knownAR), desc(priority_score)) %>% 
   mutate(note = ifelse(ref_gene %in% c("PRPH2", "ROM1", "PCDH15", "CDH23", "CNGA1", "CNGB1", "CNGA3", "CNGB3"), 
                       ifelse(note == "", "Digenic?", paste0(note, "; Digenic?")), note) ) %>%
   select(-maxpriorityscore, -knownAR, -recessive_cnt, -temp_ref_gene) # digenic recessive
@@ -638,29 +647,30 @@ ar_path_count <- select(ar_path, temp_ref_gene, recessive_score) |> group_by(tem
 
 ar_path <- left_join(ar_path, ar_path_count, by = "temp_ref_gene") |> 
   filter(recessive_cnt >= 2) |> 
-  arrange(desc(eyeGene), desc(knownAR), desc(maxpriorityscore), ref_gene, desc(priority_score)) |> 
+  arrange(desc(panelGene), desc(knownAR), desc(maxpriorityscore), ref_gene, desc(priority_score)) |> 
   select(-maxpriorityscore, -knownAR, -recessive_cnt, -temp_ref_gene, -recessive_score) |> 
   mutate(note = ifelse(ref_gene %in% c("PRPH2", "ROM1", "PCDH15", "CDH23", "CNGA1", "CNGB1", "CNGA3", "CNGB3"), 
                        ifelse(note == "", "Digenic?", paste0(note, "; Digenic?")), note) )
 
 ad_path <- gemini_filtered3 %>% filter(recessive_cnt == 1 & !omim_inheritance %in% c("AR") | recessive_cnt >=2 & grepl("AD", omim_inheritance)) %>% 
-  arrange(desc(eyeGene), desc(maxpriorityscore), ref_gene, desc(priority_score)) %>% 
+  arrange(desc(panelGene), desc(maxpriorityscore), ref_gene, desc(priority_score)) %>% 
   select(-maxpriorityscore, -recessive_cnt, -temp_ref_gene) |> 
   filter(caller %in% c("fbDvg", "hifi", "clr3g"), (clinvar_hgmd_score == 6 & (is.na(omim_inheritance) | grepl("AD|XLD", omim_inheritance))) 
                              | ( grepl("pathogenic", clnsigconf, ignore.case = TRUE) & grepl("AD|XLD", omim_inheritance) )
                              | (pvs1 == 1 & (is.na(clnsig) | clinvar_hgmd_score >= 3) )
          )
  
-path <- rbind(ar_path, ad_path) |> distinct()
+path <- rbind(ar_path, ad_path) |> distinct() |> 
+  filter((!is.na(panel_class)) | (!is.na(omim_gene)) | clinvar_hgmd_score >= 3)
 
 #openxlsx::write.xlsx(list("AR" = ar_path, "AD" = ad_path), file = "test.xlsx", firstRow = TRUE, firstCol = TRUE, keepNA = FALSE)
 
-ar_high <- gemini_filtered3 |> filter(caller %in% c("fbDvg", "hifi", "clr3g"), is.na(gno2e3g_hom)|gno2e3g_hom < 3, af_oglx < 0.02, af_oglg < 0.02, max_af < 0.02, pmaxaf < 0.02,
-                                      prscore_intervar > 5 | clinvar_hgmd_score > 3 | splice_score >= 6 | truncating_vep == 1 | insilico_score > 3 ) |> 
+ar_high <- gemini_filtered3 |> filter(caller %in% c("fbDvg", "hifi", "clr3g"), gno2e3g_hom < 6, gno2e3g_hemi < 6, af_oglx < 0.02, af_oglg < 0.02, max_af < 0.02, pmaxaf < 0.02,
+                                      priority_score > 7 | prscore_intervar > 5 | clinvar_hgmd_score > 3 | splice_score >= 6 | truncating_vep == 1 | insilico_score > 3 ) |> 
   mutate(recessive_score = ifelse(gt_types == 1, 1, 2)) |> 
   mutate(recessive_score = recessive_score + ifelse(grepl("clinSV", note), 1.5, 0)) |> 
   mutate(recessive_score = recessive_score + 
-           ifelse( max_af < 0.001 & pmaxaf < 0.001 & (gt_types == 3 | prscore_intervar > 8 | clinvar_hgmd_score ==6 | splice_score >= 6 | truncating_vep == 1 | insilico_score > 6), 0.5, 0 ) ) |> 
+           ifelse( max_af < 0.01 & pmaxaf < 0.01 & gno3_faf95_popmax < 0.005 & (gt_types == 3 | prscore_intervar > 8 | clinvar_hgmd_score ==6 | splice_score >= 6 | truncating_vep == 1 | insilico_score > 6), 0.5, 0 ) ) |> 
   select(-recessive_cnt)
 
 ar_high_count <- select(ar_high, temp_ref_gene, recessive_score) |> group_by(temp_ref_gene) |> 
@@ -669,21 +679,22 @@ ar_high_count <- select(ar_high, temp_ref_gene, recessive_score) |> group_by(tem
 ar_high <- left_join(ar_high, ar_high_count, by = "temp_ref_gene") |> 
   filter(recessive_cnt > 2) |> 
   mutate(knownDisease = ifelse(is.na(omim_phen), 0, 1)) |> 
-  arrange(desc(eyeGene), desc(knownDisease), desc(maxpriorityscore), ref_gene, desc(priority_score)) |> 
+  arrange(desc(panelGene), desc(knownDisease), desc(maxpriorityscore), ref_gene, desc(priority_score)) |> 
   select(-maxpriorityscore, -knownDisease, -recessive_cnt, -temp_ref_gene, -recessive_score)
 
 #ad are those omim unknown or AD inheritance. 
 ad <- gemini_filtered3 %>% filter(!chrom %in% c("X", "Y", "chrX", "chrY"), 
                                   recessive_cnt == 1 & !omim_inheritance %in% c("AR") | recessive_cnt >=2 & grepl("AD", omim_inheritance),
                                   pmaxaf < 0.001) %>% #removed priority_score >= 5.5, as already filtered above, reduced pmaxaf cutoff from 0.002 to 0.001
-  arrange(desc(eyeGene), desc(maxpriorityscore), ref_gene, desc(priority_score)) %>% 
+  arrange(desc(panelGene), desc(maxpriorityscore), ref_gene, desc(priority_score)) %>% 
   select(-maxpriorityscore, -recessive_cnt, -temp_ref_gene)
 
 ad_high <- gemini_filtered3 %>% filter(recessive_cnt == 1 & !omim_inheritance %in% c("AR") | recessive_cnt >=2 & grepl("AD", omim_inheritance)) %>% 
-  arrange(desc(eyeGene), desc(maxpriorityscore), ref_gene, desc(priority_score)) %>% 
+  arrange(desc(panelGene), desc(maxpriorityscore), ref_gene, desc(priority_score)) %>% 
   select(-maxpriorityscore, -recessive_cnt, -temp_ref_gene) |> 
-  filter(caller %in% c("fbDvg", "hifi", "clr3g"), pmaxaf < 0.00001, max_af < 0.00001) |> 
-  filter(clinvar_hgmd_score ==6 | ( (loeuf < 0.5 | pli > 0.5) & (prscore_intervar > 8 | splice_score >= 6 | truncating_vep == 1 )) | 
+  filter(caller %in% c("fbDvg", "hifi", "clr3g"), gno3_faf95_popmax < 0.00001, pmaxaf < 0.0001, max_af < 0.001) |> 
+  filter(clinvar_hgmd_score ==6 | 
+           ( (between(loeuf, -0.1, 0.5) | pli > 0.5) & (prscore_intervar > 8 | splice_score >= 6 | truncating_vep == 1 )) | 
            ( mis_z > 3 & insilico_score > 4 ) )
 #openxlsx::write.xlsx(list("AR" = ar_high, "AD" = ad_high), file = "test.xlsx", firstRow = TRUE, firstCol = TRUE, keepNA = FALSE)
 
