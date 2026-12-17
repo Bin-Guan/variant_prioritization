@@ -11,6 +11,7 @@
 #finished in ~40 min.
 
 set -e
+trap 'status=$?; echo "ERROR: line $LINENO, exit $status: $BASH_COMMAND" >&2' ERR
 
 geneName=$1
 TIMESTAMP=$(date "+%Y%m%d-%H%M%S")
@@ -65,11 +66,38 @@ rm /lscratch/$SLURM_JOB_ID/temp-$TIMESTAMP/*
 
 #genome
 probandNo=$(find /data/OGL/resources/GeneSearch/genome/gemini_tsv_filtered/ -type f -name "*.tsv.gz" -printf '%f\n' | awk -F '[_x]' '{print $1}' | sort -u | wc -l)
-find /data/OGL/resources/GeneSearch/genome/gemini_tsv_filtered/ -name "*.tsv*" \
+
+
+zcat $(ls /data/OGL/resources/clinSV/genome/*.clinSV.RARE_PASS_GENE.eG.tsv.gz | head -n 1) | head -n 1 > /lscratch/$SLURM_JOB_ID/"$geneName".clinSV.tsv
+
+find /data/OGL/resources/clinSV/genome/ \
+    -type f \
+    -name '*.clinSV.RARE_PASS_GENE.eG.tsv.gz' \
+    -print0 |
+parallel \
+    -0 \
+    -j "$SLURM_CPUS_PER_TASK" \
+    -k \
+    --halt soon,fail=1 \
+    '
+    zgrep -- "$geneName" {}
+    status=$?
+
+    # Exit 1 means no matches: treat that as successful.
+    # Preserve genuine errors, such as unreadable/corrupted input.
+    if (( status > 1 )); then
+        exit "$status"
+    fi
+    exit 0
+    ' >> "/lscratch/$SLURM_JOB_ID/${geneName}.clinSV.tsv"
+
+echo "################Start genome_tsv search##################" 
+find /data/OGL/resources/GeneSearch/genome/gemini_tsv_filtered/ -type f -name "*.tsv*" \
  | parallel -j $SLURM_CPUS_PER_TASK -k '
  filename=$(basename {});
  sample=${filename%%.*};
- Rscript ~/git/variant_prioritization/dev/geneSearch.R {} $geneName /lscratch/$SLURM_JOB_ID/temp-$TIMESTAMP/$sample.tsv'
+ Rscript ~/git/variant_prioritization/dev/geneSearch.R {} $geneName /lscratch/$SLURM_JOB_ID/temp-$TIMESTAMP/$sample.tsv
+ '
 
 # for file in /data/OGL/resources/GeneSearch/genome/gemini_tsv_filtered/*.tsv; do
 # 	Rscript ~/git/variant_prioritization/dev/geneSearch.R $file $geneName /lscratch/$SLURM_JOB_ID/temp-$TIMESTAMP/$(basename $file);
@@ -82,7 +110,7 @@ then
  echo "empty genome search"
  touch $YEARSTAMP."$geneName".genome.xlsx
 else
- Rscript ~/git/variant_prioritization/dev/geneSearch_combine_sample.R /lscratch/$SLURM_JOB_ID/"$geneName".genome.tsv $probandNo $YEARSTAMP."$geneName".genome.xlsx
+ Rscript ~/git/variant_prioritization/dev/geneSearch_combine_sample.R /lscratch/$SLURM_JOB_ID/"$geneName".genome.tsv $probandNo $YEARSTAMP."$geneName".genome.xlsx /lscratch/$SLURM_JOB_ID/"$geneName".clinSV.tsv "$geneName"
 fi
 rm /lscratch/$SLURM_JOB_ID/temp-$TIMESTAMP/*
 chgrp OGL $YEARSTAMP."$geneName".exome.xlsx $YEARSTAMP."$geneName".genome.xlsx
